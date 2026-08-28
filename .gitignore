@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+
+# Chartmetric exports and derived data are not redistributed -- see README.
+data/
+chartmetric-data/
+*.m4a
+
+.DS_Store
