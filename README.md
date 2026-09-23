@@ -3,7 +3,7 @@
 A content-based A&R discovery pipeline: it scores emerging artists from Chartmetric's Rising
 Index against my own listening taste, using audio embeddings rather than just chart metrics.
 
-**Full write-up with results and visualizations: [notebooks/walkthrough.ipynb](notebooks/walkthrough.ipynb)**
+**Full write-up with results and visualizations: [walkthrough.ipynb](walkthrough.ipynb)**
 
 ## The idea
 
