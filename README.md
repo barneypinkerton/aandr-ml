@@ -16,14 +16,14 @@ history.
 
 ```
 Apple Music playlist export ──┐
-                               ├─→ iTunes preview clips ─→ EffNet embeddings ─→ cosine similarity
+                               ├─→ Apple Music previews ─→ EffNet embeddings ─→ cosine similarity
 Chartmetric Rising Index CSV ─┘                                                       │
                                                                                        ▼
                                                                         ranked, taste-matched artists
 ```
 
-- **Taste profile**: my own liked playlist, matched to 30-second preview clips via the (free,
-  public) iTunes Search API, embedded with [Essentia's EffNet](https://essentia.upf.edu/models.html)
+- **Taste profile**: my own liked playlist, matched to 30-second preview clips via the Apple Music
+  API (catalog search; a developer token from an Apple Developer Program key), embedded with [Essentia's EffNet](https://essentia.upf.edu/models.html)
   (a Discogs-genre-trained audio model), mean-pooled into a single centroid vector.
 - **Candidates**: Chartmetric Rising Index exports (manually downloaded through their UI --
   see *Data* below), matched the same way, up to 5 tracks per artist mean-pooled into one
@@ -34,7 +34,7 @@ Chartmetric Rising Index CSV ─┘                                             
 
 ## Why this was harder than it sounds
 
-The iTunes Search API is free but does fuzzy full-text search, not exact lookup -- an early
+Catalog search is fuzzy full-text search, not exact lookup -- an early (iTunes Search API)
 version of this matcher silently paired short/generic titles with the wrong song entirely
 (e.g. "Kings of Leon - Genius" matched a Roger Miller cover; a Dean Blunt track called "50 CENT"
 matched a different Dean Blunt track called "100"). A wrong 30-second clip embeds as a wrong
@@ -43,13 +43,14 @@ produces bad results.
 
 The notebook covers this in more detail, but the short version: matching now validates artist,
 normalized title, *and* track duration (from the export's own duration column, checked against
-`trackTimeMillis` in the API response) before accepting a match, and a separate verification
-pass cross-checks matches independently to catch anything the primary matcher's own logic might
-rationalize past itself.
+`durationInMillis` in the API response; widened to +/-8 s only when the album name matches too)
+before accepting a match. The early version was on the free iTunes Search API, which also simply
+missed ~15% of tracks; the Apple Music API finds them.
 
 Candidate artists are a harder version of the same problem, since there's no known track to check
 against -- just a name, and emerging artists often share one. So each Chartmetric artist is resolved
-to a single iTunes `artistId` (exact normalized name, searched in the artist's home storefront first),
+to a single Apple Music artist ID (taken straight from Chartmetric when it has one; otherwise exact
+normalized name, searched in the artist's home storefront first),
 with namesakes told apart by Chartmetric's genres and left unscored when they can't be, rather than
 pooling several artists' songs into one vector. Then, since a wrong track still embeds without error,
 each artist's tracks are checked against each other: a track that doesn't sound like the rest of that
@@ -79,9 +80,10 @@ pip install -r requirements.txt
 
 Requires the [Discogs-EffNet model](https://essentia.upf.edu/models.html) file downloaded
 locally. Copy `.env.example` to `.env` and set `EFFNET_MODEL_PATH` to it (or export the variable
-in your shell).
+in your shell), plus `APPLE_TEAM_ID`, `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY_PATH` (a MusicKit key
+from the Apple Developer Program) for catalog search.
 
-Matching and outlier-pruning tests run offline (the iTunes API is stubbed):
+Matching and outlier-pruning tests run offline (the Apple Music API is stubbed):
 
 ```
 python -m pytest tests

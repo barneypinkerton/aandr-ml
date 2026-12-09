@@ -8,23 +8,17 @@ Needs APPLE_TEAM_ID, APPLE_KEY_ID and APPLE_PRIVATE_KEY_PATH in .env. Never prin
 """
 import os
 import sys
-import time
 from pathlib import Path
 
-import jwt
 import requests
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+from apple_music import developer_token  # noqa: E402
+
 API = "https://api.music.apple.com/v1"
 STOREFRONT = "us"
-
-
-def developer_token(team_id: str, key_id: str, key_path: Path, ttl_sec: int = 3600) -> str:
-    """ES256-signed JWT, as MusicKit requires (max lifetime 6 months; 1 hour is plenty here)."""
-    now = int(time.time())
-    return jwt.encode({"iss": team_id, "iat": now, "exp": now + ttl_sec},
-                      key_path.read_text(), algorithm="ES256", headers={"kid": key_id})
 
 
 def get(session, path, params=None):

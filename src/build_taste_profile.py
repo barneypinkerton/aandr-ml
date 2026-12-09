@@ -6,7 +6,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 from apple_music_export import DEFAULT_EXPORT, parse_export
 from embed import embed_preview_urls
-from itunes_preview import match_tracks
+from apple_music import match_tracks
 
 DATA_DIR = Path(__file__).parent.parent / "data"
 

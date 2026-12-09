@@ -1,4 +1,4 @@
-"""Offline tests for matching and outlier pruning. The iTunes API is stubbed via monkeypatch."""
+"""Offline tests for matching and outlier pruning. The Apple Music API is stubbed via monkeypatch."""
 import json
 import sys
 from pathlib import Path
@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
-import itunes_preview as ip
+import apple_music as ip
 from embed import preview_cache_path, prune_outliers
 
 
@@ -48,11 +48,12 @@ def test_alt_version_detection():
 
 # --- taste side: find_preview_url ranking ----------------------------------------------------
 
-def _song(artist, title, album="X", ms=200_000, year="2020", url=None, artist_id=1, track_id=None,
-          genre="Alternative"):
-    return {"wrapperType": "track", "primaryGenreName": genre, "artistName": artist, "trackName": title, "collectionName": album,
-            "trackTimeMillis": ms, "releaseDate": f"{year}-01-01T00:00:00Z", "artistId": artist_id,
-            "trackId": track_id, "previewUrl": url or f"https://p/{artist}/{title}/{album}"}
+def _song(artist, title, album="X", ms=200_000, year="2020", url=None, song_id="1"):
+    """An Apple Music catalog song resource."""
+    url = f"https://p/{artist}/{title}/{album}" if url is None else url
+    return {"id": str(song_id), "type": "songs", "attributes": {
+        "artistName": artist, "name": title, "albumName": album, "durationInMillis": ms,
+        "releaseDate": f"{year}-01-01", "previews": [{"url": url}] if url else []}}
 
 
 def test_find_preview_url_prefers_album_and_studio_version(monkeypatch):
@@ -61,50 +62,58 @@ def test_find_preview_url_prefers_album_and_studio_version(monkeypatch):
         _song("Mumblr", "Sober", album="Compilation", year="2023", url="comp"),
         _song("Mumblr", "Sober", album="Full Album - EP", year="2019", url="original"),
     ]
-    monkeypatch.setattr(ip, "_search", lambda params, **kw: {"results": results})
+    monkeypatch.setattr(ip, "search_songs", lambda term, *a, **kw: results)
     assert ip.find_preview_url("Sober", "Mumblr", duration_sec=200, album="Full Album", year=2019) == "original"
 
 
 def test_find_preview_url_duration_is_a_hard_filter(monkeypatch):
     results = [_song("Dean Blunt", "50 CENT", ms=90_000, url="wrong-length")]
-    monkeypatch.setattr(ip, "_search", lambda params, **kw: {"results": results})
+    monkeypatch.setattr(ip, "search_songs", lambda term, *a, **kw: results)
     assert ip.find_preview_url("50 CENT", "Dean Blunt", duration_sec=200) is None
+
+
+def test_same_album_allows_a_different_master_length(monkeypatch):
+    results = [_song("Bloc Party", "Banquet", album="Silent Alarm", ms=201_000, url="album"),
+               _song("Bloc Party", "Banquet", album="Banquet - Single", ms=201_000, url="single")]
+    monkeypatch.setattr(ip, "search_songs", lambda term, *a, **kw: results)
+    assert ip.find_preview_url("Banquet", "Bloc Party", duration_sec=196, album="Silent Alarm") == "album"
+    assert ip.find_preview_url("Banquet", "Bloc Party", duration_sec=196, album="Other") is None
+
+
+def test_match_tracks_records_the_apple_song_id(monkeypatch):
+    monkeypatch.setattr(ip, "search_songs", lambda term, *a, **kw: [_song("Kyuss", "One Inch Man", song_id="207915026")])
+    [m] = ip.match_tracks([{"name": "One Inch Man", "artist": "Kyuss", "duration_sec": 200}], delay=0)
+    assert m["apple_song_id"] == "207915026" and m["preview_url"]
 
 
 # --- candidate side: find_artist_tracks ------------------------------------------------------
 
-class FakeITunes:
-    """artists_by_store answers entity=musicArtist searches, songs_by_store answers entity=song
-    searches, songs_by_id answers lookups."""
+class FakeAppleMusic:
+    """artists_by_store answers artist searches; songs_by_id answers top-songs requests."""
 
-    def __init__(self, artists_by_store, songs_by_id, songs_by_store=None):
-        self.artists_by_store = artists_by_store
-        self.songs_by_id = songs_by_id
-        self.songs_by_store = songs_by_store or {}
+    def __init__(self, artists_by_store, songs_by_id):
+        self.artists_by_store, self.songs_by_id = artists_by_store, songs_by_id
         self.calls = []
 
-    def search(self, params, **kw):
-        store, entity = params.get("country"), params.get("entity")
-        self.calls.append((entity, store))
-        source = self.songs_by_store if entity == "song" else self.artists_by_store
-        return {"results": source.get(store, [])}
+    def search_artists(self, term, store="US", limit=25):
+        self.calls.append(("search", store))
+        return self.artists_by_store.get(store, [])
 
-    def lookup(self, params, **kw):
-        self.calls.append(("lookup", params["id"]))
-        wrapper = {"wrapperType": "artist", "artistId": params["id"]}
-        return {"results": [wrapper, *self.songs_by_id.get(params["id"], [])]}
+    def top_songs(self, artist_id, store="US", limit=30):
+        self.calls.append(("top", str(artist_id), store))
+        return self.songs_by_id.get(str(artist_id), [])
 
 
-def _artist(name, artist_id, genre):
-    return {"wrapperType": "artist", "artistName": name, "artistId": artist_id, "primaryGenreName": genre}
+def _artist(name, artist_id, *genres):
+    return {"id": str(artist_id), "type": "artists", "attributes": {"name": name, "genreNames": [*genres, "Music"]}}
 
 
 @pytest.fixture
 def fake(monkeypatch):
-    def install(artists_by_store, songs_by_id, songs_by_store=None):
-        f = FakeITunes(artists_by_store, songs_by_id, songs_by_store)
-        monkeypatch.setattr(ip, "_search", f.search)
-        monkeypatch.setattr(ip, "_lookup", f.lookup)
+    def install(artists_by_store, songs_by_id):
+        f = FakeAppleMusic(artists_by_store, {str(k): v for k, v in songs_by_id.items()})
+        monkeypatch.setattr(ip, "search_artists", f.search_artists)
+        monkeypatch.setattr(ip, "top_songs", f.top_songs)
         return f
     return install
 
@@ -113,41 +122,38 @@ def test_namesakes_resolved_by_chartmetric_genre(fake):
     f = fake(
         {"GB": [_artist("Bloom", 10, "Worship"), _artist("Bloom", 20, "Alternative"),
                 _artist("Bloom Twins", 30, "Pop")]},
-        {20: [_song("Bloom", "Right One", artist_id=20, track_id=1)],
-         10: [_song("Bloom", "Wrong One", artist_id=10, track_id=2)]},
+        {20: [_song("Bloom", "Right One")], 10: [_song("Bloom", "Wrong One")]},
     )
     m = ip.find_artist_tracks("Bloom", country="United Kingdom",
                               genres=["Alternative", "UK Alternative", "Shoegaze"], delay=0)
-    assert m["status"] == "ok" and m["artist_id"] == 20
+    assert m["status"] == "ok" and m["artist_id"] == "20"
     assert [t["name"] for t in m["tracks"]] == ["Right One"]
-    assert f.calls[0] == ("song", "GB")  # home storefront searched first
+    assert f.calls[0] == ("search", "GB")  # home storefront searched first
 
 
-def test_artist_only_found_by_song_search(fake):
-    # Real case: artist search for "Gooseberry" returns only a namesake with no songs of its own;
-    # the actual artist (a different artistId) only shows up in song search.
-    real = [_song("Gooseberry", t, artist_id=2, track_id=k) for k, t in enumerate(["Cattle", "Golden"])]
-    f = fake({"US": [_artist("Gooseberry", 1, "Alternative")]},
-             {1: [_song("GelattoMusic", "Chloe Castro (feat. Gooseberry)", artist_id=9)]},
-             songs_by_store={"US": real})
-    m = ip.find_artist_tracks("Gooseberry", country="United States", genres=["Alternative", "Indie"], delay=0)
-    assert m["status"] == "ok" and m["artist_id"] == 2
+def test_known_apple_id_skips_search(fake):
+    # Chartmetric gives itunes_artist_id for most artists: no name search, no namesake risk.
+    f = fake({}, {2: [_song("Gooseberry", "Cattle"), _song("Gooseberry", "Golden")]})
+    m = ip.find_artist_tracks("Gooseberry", country="US", genres=["Alternative"], artist_id=2, delay=0)
+    assert m["status"] == "ok" and m["artist_id"] == "2"
     assert [t["name"] for t in m["tracks"]] == ["Cattle", "Golden"]
+    assert not any(c[0] == "search" for c in f.calls)
 
 
 def test_exact_spelling_breaks_genre_tie(fake):
     # Real case: "J.T.S" (Trance) vs "J.T.S." (Rock); Chartmetric lists both Trance and Australian Rock.
     fake({"AU": [_artist("J.T.S.", 1, "Rock"), _artist("J.T.S", 2, "Trance")]},
-         {2: [_song("J.T.S", "Hard One", artist_id=2)]})
+         {2: [_song("J.T.S", "Hard One")]})
     m = ip.find_artist_tracks("J.T.S", country="Australia", genres=["Trance", "Australian Rock"], delay=0)
-    assert m["status"] == "ok" and m["artist_id"] == 2
+    assert m["status"] == "ok" and m["artist_id"] == "2"
 
 
-def test_song_search_hits_skip_the_lookup_call(fake):
-    songs = [_song("Mumblr", t, artist_id=5) for t in ["A1", "B2", "C3"]]
-    f = fake({"US": [_artist("Mumblr", 5, "Alternative")]}, {}, songs_by_store={"US": songs})
-    m = ip.find_artist_tracks("Mumblr", n=3, country="US", genres=["Alternative"], delay=0)
-    assert len(m["tracks"]) == 3 and not any(c[0] == "lookup" for c in f.calls)
+def test_tied_namesakes_without_songs_drop_out(fake):
+    # Real case: two "Gooseberry"s; only one has songs with previews.
+    fake({"US": [_artist("Gooseberry", 1, "Rock"), _artist("Gooseberry", 2, "Rock")]},
+         {2: [_song("Gooseberry", "Cattle")]})
+    m = ip.find_artist_tracks("Gooseberry", country="US", genres=["Rock", "Indie Rock"], delay=0)
+    assert m["status"] == "ok" and m["artist_id"] == "2"
 
 
 def test_namesakes_without_genre_signal_are_ambiguous(fake):
@@ -157,20 +163,19 @@ def test_namesakes_without_genre_signal_are_ambiguous(fake):
 
 
 def test_falls_back_to_us_storefront(fake):
-    f = fake({"US": [_artist("Mumblr", 5, "Alternative")]},
-             {5: [_song("Mumblr", "Got It", artist_id=5, track_id=1)]})
+    f = fake({"US": [_artist("Mumblr", 5, "Alternative")]}, {5: [_song("Mumblr", "Got It")]})
     m = ip.find_artist_tracks("Mumblr", country="Canada", genres=["Alternative"], delay=0)
     assert m["status"] == "ok" and m["storefront"] == "US"
-    assert [c for c in f.calls if c[0] == "musicArtist"] == [("musicArtist", "CA"), ("musicArtist", "US")]
+    assert [c for c in f.calls if c[0] == "search"] == [("search", "CA"), ("search", "US")]
 
 
-def test_lookup_tracks_filtered_deduped_and_canonical_first(fake):
+def test_tracks_filtered_deduped_and_canonical_first(fake):
     songs = [
-        _song("Mumblr", "Sober (Live)", artist_id=5, url="live"),
-        _song("Other Artist", "Guest Spot", artist_id=99, url="other"),  # different primary artist
-        _song("Mumblr", "Sober", artist_id=5, url="studio"),
-        _song("Mumblr", "Got It", artist_id=5, url="gotit"),
-        {**_song("Mumblr", "No Preview", artist_id=5), "previewUrl": None},
+        _song("Mumblr", "Sober (Live)", url="live"),
+        _song("Other Artist", "Guest Spot", url="other"),  # different primary artist
+        _song("Mumblr", "Sober", url="studio"),
+        _song("Mumblr", "Got It", url="gotit"),
+        _song("Mumblr", "No Preview", url=""),
     ]
     fake({"US": [_artist("Mumblr", 5, "Alternative")]}, {5: songs})
     m = ip.find_artist_tracks("Mumblr", country="United States", genres=["Alternative"], delay=0)
@@ -178,8 +183,7 @@ def test_lookup_tracks_filtered_deduped_and_canonical_first(fake):
 
 
 def test_single_namesake_with_wrong_genre_is_kept_but_flagged(fake):
-    fake({"US": [_artist("Mumblr", 5, "Children's Music")]},
-         {5: [_song("Mumblr", "Lullaby", artist_id=5)]})
+    fake({"US": [_artist("Mumblr", 5, "Children's Music")]}, {5: [_song("Mumblr", "Lullaby")]})
     m = ip.find_artist_tracks("Mumblr", country="US", genres=["Alternative", "Punk"], delay=0)
     assert m["status"] == "genre_mismatch" and len(m["tracks"]) == 1
 

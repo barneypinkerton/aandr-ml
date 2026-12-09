@@ -11,14 +11,14 @@ sys.path.insert(0, str(Path(__file__).parent))
 from chartmetric_export import parse_export
 from db import get_connection, snapshot_row, upsert_snapshot
 from embed import LOW_COHERENCE, embed_artists_multi
-from itunes_preview import match_artists_multi
+from apple_music import match_artists_multi
 
 DATA_DIR = Path(__file__).parent.parent / "data"
 DEFAULT_PROFILE = DATA_DIR / "taste_profile.npz"
 
 
 def match_cache_path(snapshot_month: str) -> Path:
-    return DATA_DIR / f"itunes_match_cache_{snapshot_month}.json"
+    return DATA_DIR / f"apple_match_cache_{snapshot_month}.json"
 
 
 def embed_score_and_save(

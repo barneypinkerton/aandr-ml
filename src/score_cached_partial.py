@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from chartmetric_export import parse_export
-from itunes_preview import apply_match, load_match_cache
+from apple_music import apply_match, load_match_cache
 from score_candidates import DEFAULT_PROFILE, embed_score_and_save, match_cache_path
 
 

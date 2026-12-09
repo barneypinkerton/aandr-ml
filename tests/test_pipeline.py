@@ -1,4 +1,4 @@
-"""Offline tests for iTunes failure handling, the DB, and scoring writes. No network, no model."""
+"""Offline tests for Apple Music API failure handling, the DB, and scoring writes. No network, no model."""
 import sqlite3
 import sys
 from pathlib import Path
@@ -9,11 +9,11 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 import db
 import embed
-import itunes_preview as ip
+import apple_music as ip
 import score_candidates as sc
 
 
-# --- iTunes request failures -----------------------------------------------------------------
+# --- Apple Music request failures --------------------------------------------------------------
 
 class FakeResponse:
     def __init__(self, status, payload=None):
@@ -34,32 +34,40 @@ def no_sleep(monkeypatch):
     monkeypatch.setattr(ip.time, "sleep", lambda s: None)
 
 
+class FakeSession:
+    def __init__(self, responses):
+        self.calls = iter(responses)
+
+    def get(self, *a, **kw):
+        return next(self.calls)
+
+
 def _serve(monkeypatch, responses):
-    calls = iter(responses)
-    monkeypatch.setattr(ip.requests, "get", lambda *a, **kw: next(calls))
+    session = FakeSession(responses)
+    monkeypatch.setattr(ip, "_auth_session", lambda: session)
 
 
-@pytest.mark.parametrize("status", [429, 403, 500, 503])
+@pytest.mark.parametrize("status", [401, 429, 500, 503])
 def test_get_gives_up_with_an_error_not_an_empty_result(monkeypatch, no_sleep, status):
     _serve(monkeypatch, [FakeResponse(status)] * 3)
-    with pytest.raises(ip.ITunesUnavailable):
-        ip._get(ip.SEARCH_URL, {"term": "x"}, max_retries=3)
+    with pytest.raises(ip.AppleMusicUnavailable):
+        ip._get("/catalog/us/search", {"term": "x"}, max_retries=3)
 
 
 def test_get_retries_then_succeeds(monkeypatch, no_sleep):
-    _serve(monkeypatch, [FakeResponse(429), FakeResponse(200, None), FakeResponse(200, {"results": [1]})])
-    assert ip._get(ip.SEARCH_URL, {"term": "x"}, max_retries=3) == {"results": [1]}
+    _serve(monkeypatch, [FakeResponse(429), FakeResponse(503), FakeResponse(200, {"results": {}})])
+    assert ip._get("/catalog/us/search", {"term": "x"}, max_retries=3) == {"results": {}}
 
 
-def test_get_bad_request_is_an_answer_not_a_retry(monkeypatch, no_sleep):
+def test_get_not_found_is_an_answer_not_a_retry(monkeypatch, no_sleep):
     _serve(monkeypatch, [FakeResponse(404)])
-    assert ip._get(ip.SEARCH_URL, {"term": "x"}, max_retries=3) == {}
+    assert ip._get("/catalog/us/artists/1/view/latest-release", max_retries=3) == {}
 
 
-def test_itunes_errors_are_not_cached(monkeypatch, tmp_path, no_sleep):
+def test_api_errors_are_not_cached(monkeypatch, tmp_path, no_sleep):
     def fake_find(name, **kw):
         if name == "Flaky":
-            raise ip.ITunesUnavailable("down")
+            raise ip.AppleMusicUnavailable("down")
         return ip._result("not_found")
 
     monkeypatch.setattr(ip, "find_artist_tracks", fake_find)
@@ -73,10 +81,10 @@ def test_itunes_errors_are_not_cached(monkeypatch, tmp_path, no_sleep):
 def test_taste_matching_survives_an_outage(monkeypatch, no_sleep):
     def fake_find(name, artist, **kw):
         if artist == "Flaky":
-            raise ip.ITunesUnavailable("down")
-        return "url"
+            raise ip.AppleMusicUnavailable("down")
+        return {"id": "7", "attributes": {"previews": [{"url": "url"}]}}
 
-    monkeypatch.setattr(ip, "find_preview_url", fake_find)
+    monkeypatch.setattr(ip, "find_song", fake_find)
     matched = ip.match_tracks([{"name": "A", "artist": "Flaky"}, {"name": "B", "artist": "Fine"}], delay=0)
     assert [m["preview_url"] for m in matched] == [None, "url"]
 
