@@ -192,6 +192,18 @@ def top_songs(artist_id, store: str = "US", limit: int = 30) -> list[dict]:
     return data.get("data", [])
 
 
+def playlist_songs(playlist_id: str, store: str = "US") -> list[dict]:
+    """Every song in a catalog playlist, with its credited artists (id, name, genreNames) under
+    relationships.artists. Readable with the developer token alone for public/editorial playlists."""
+    songs, path, params = [], f"/catalog/{_storefront(store)}/playlists/{playlist_id}/tracks", {"limit": 100, "include": "artists"}
+    while path:
+        data = _get(path, params)
+        songs += data.get("data", [])
+        nxt = data.get("next")
+        path, params = (nxt.removeprefix("/v1"), {"include": "artists"}) if nxt else (None, None)
+    return songs
+
+
 def _preview(song: dict) -> str | None:
     previews = song.get("attributes", {}).get("previews") or []
     return previews[0].get("url") if previews else None
