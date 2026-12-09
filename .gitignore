@@ -2,6 +2,8 @@
 __pycache__/
 *.pyc
 .env
+*.p8
+.pytest_cache/
 
 # Chartmetric exports and derived data are not redistributed -- see README.
 data/
@@ -9,3 +11,6 @@ chartmetric-data/
 *.m4a
 
 .DS_Store
+
+# Grant paperwork (personal, not part of the code).
+grant/

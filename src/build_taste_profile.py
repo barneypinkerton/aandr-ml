@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from apple_music_export import parse_export
+from apple_music_export import DEFAULT_EXPORT, parse_export
 from embed import embed_preview_urls
 from itunes_preview import match_tracks
 
@@ -37,5 +37,6 @@ def build_profile(export_path: str, out_path: Path = DATA_DIR / "taste_profile.n
 
 
 if __name__ == "__main__":
-    export_path = sys.argv[1] if len(sys.argv) > 1 else "the vibe.txt"
-    build_profile(export_path)
+    export_path = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_EXPORT
+    out_path = Path(sys.argv[2]) if len(sys.argv) > 2 else DATA_DIR / "taste_profile.npz"
+    build_profile(export_path, out_path=out_path)

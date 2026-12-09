@@ -4,8 +4,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from apple_music_export import parse_export
-from itunes_preview import find_preview_url, _search
+from apple_music_export import DEFAULT_EXPORT, parse_export
+from itunes_preview import ITunesUnavailable, _search
 
 
 def normalize(s: str) -> str:
@@ -20,7 +20,12 @@ def verify(export_path: str) -> None:
     suspect = []
 
     for i, t in enumerate(tracks, 1):
-        data = _search({"term": f"{t['artist']} {t['name']}", "media": "music", "entity": "song", "limit": 5})
+        try:
+            data = _search({"term": f"{t['artist']} {t['name']}", "media": "music", "entity": "song", "limit": 5})
+        except ITunesUnavailable:
+            suspect.append((t, None, "iTunes unavailable -- not checked"))
+            print(f"[{i}/{len(tracks)}] {t['artist']} - {t['name']}  ERROR")
+            continue
         results = data.get("results", [])
         matches = [r for r in results if r.get("previewUrl")]
 
@@ -54,4 +59,4 @@ def verify(export_path: str) -> None:
 
 
 if __name__ == "__main__":
-    verify(sys.argv[1] if len(sys.argv) > 1 else "the vibe.txt")
+    verify(sys.argv[1] if len(sys.argv) > 1 else DEFAULT_EXPORT)

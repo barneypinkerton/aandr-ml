@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from apple_music_export import parse_export
+from apple_music_export import DEFAULT_EXPORT, parse_export
 
 DATA_DIR = Path(__file__).parent.parent / "data"
 
@@ -44,4 +44,4 @@ def refine(export_path: str, profile_path: Path = DATA_DIR / "taste_profile.npz"
 
 
 if __name__ == "__main__":
-    refine(sys.argv[1] if len(sys.argv) > 1 else "the vibe.txt")
+    refine(sys.argv[1] if len(sys.argv) > 1 else DEFAULT_EXPORT)

@@ -47,12 +47,22 @@ normalized title, *and* track duration (from the export's own duration column, c
 pass cross-checks matches independently to catch anything the primary matcher's own logic might
 rationalize past itself.
 
+Candidate artists are a harder version of the same problem, since there's no known track to check
+against -- just a name, and emerging artists often share one. So each Chartmetric artist is resolved
+to a single iTunes `artistId` (exact normalized name, searched in the artist's home storefront first),
+with namesakes told apart by Chartmetric's genres and left unscored when they can't be, rather than
+pooling several artists' songs into one vector. Then, since a wrong track still embeds without error,
+each artist's tracks are checked against each other: a track that doesn't sound like the rest of that
+artist's tracks is dropped as a likely mis-match, and artists whose tracks don't cohere are flagged
+(`match_status`, `track_coherence`, `dropped_tracks` columns in the DB).
+
 ## Data
 
 This repo ships code and methodology, not data. Two reasons:
 
-1. **Chartmetric's ToS** prohibits redistributing exported data -- the CSVs used here were
-   pulled manually through their UI under my own paid account and are not committed.
+1. **Chartmetric's ToS** prohibits redistributing exported data -- the August 2026 CSVs used here
+   were exported manually through their UI via my university's (NYU) Chartmetric access, and are
+   not committed. The API-based pipeline uses my own personal API subscription.
 2. My personal listening history/taste profile also isn't included, though it's less of a
    licensing issue and more that it's just mine.
 
@@ -68,4 +78,11 @@ pip install -r requirements.txt
 ```
 
 Requires the [Discogs-EffNet model](https://essentia.upf.edu/models.html) file downloaded
-locally; update `MODEL_PATH` in `src/embed.py` to point at it.
+locally. Copy `.env.example` to `.env` and set `EFFNET_MODEL_PATH` to it (or export the variable
+in your shell).
+
+Matching and outlier-pruning tests run offline (the iTunes API is stubbed):
+
+```
+python -m pytest tests
+```
