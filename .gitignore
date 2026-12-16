@@ -14,3 +14,7 @@ chartmetric-data/
 
 # Grant paperwork (personal, not part of the code).
 grant/
+
+# Local exports and editor settings (never publish)
+playlists/
+.vscode/
