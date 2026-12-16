@@ -114,6 +114,33 @@ def test_rotation_is_flagged(run_probe):
     assert "**Refresh token rotation:** YES" in report
 
 
+def test_rotated_refresh_token_never_reaches_disk(run_probe, tmp_path):
+    probe, _, _ = run_probe(rotate=True)
+    assert probe.new_refresh_token == "rotated-NEW"
+    for f in tmp_path.iterdir():
+        assert "rotated-NEW" not in f.read_text(), f.name
+
+
+def test_all_headers_saved_and_credit_headers_reported(run_probe, tmp_path, monkeypatch):
+    orig_get = FakeChartmetric.get
+
+    def get_with_usage(self, *a, **kw):
+        resp = orig_get(self, *a, **kw)
+        resp.headers = {**resp.headers, "X-Credits-Remaining": "480", "Set-Cookie": "session=abc"}
+        return resp
+
+    monkeypatch.setattr(FakeChartmetric, "get", get_with_usage)
+    probe, _, report = run_probe()
+    assert "'X-Credits-Remaining': '480'" in report
+    saved = json.loads(sorted(tmp_path.glob("02_*.json"))[0].read_text())
+    assert saved["headers"]["X-Credits-Remaining"] == "480" and "Set-Cookie" not in saved["headers"]
+
+
+def test_no_credit_headers_says_check_the_dashboard(run_probe):
+    _, _, report = run_probe()
+    assert "**Credit/usage headers:** none seen" in report
+
+
 def test_failed_token_stops_early(run_probe):
     probe, fake, report = run_probe(fail_token=True)
     assert [c["name"] for c in probe.calls] == ["token"]

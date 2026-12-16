@@ -37,6 +37,10 @@ STAT_SOURCES = [("spotify", "listeners"), ("spotify", "followers"), ("instagram"
                 ("tiktok", "followers"), ("youtube_channel", "subscribers")]
 
 RATE_HEADERS = ("X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset")
+# Response headers never saved (session cookies). Everything else is kept, so credit/usage headers
+# on the usage-based plan show up in the raw files and the report.
+DROP_HEADERS = {"set-cookie", "authorization"}
+USAGE_HINTS = ("credit", "usage", "cost", "quota", "balance")
 
 
 # --- HTTP ----------------------------------------------------------------------------------------
@@ -51,10 +55,11 @@ class Probe:
         self.session = session or requests.Session()
         self.delay = delay
         self.token = None
+        self.new_refresh_token = None  # set if /api/token hands back a different (rotated) one
         self.calls: list[dict] = []
 
     def _redact(self, obj):
-        secrets = {s for s in (self.refresh_token, self.token) if s}
+        secrets = {s for s in (self.refresh_token, self.token, self.new_refresh_token) if s}
         text = json.dumps(obj, default=str)
         for s in secrets:
             text = text.replace(s, "<redacted>")
@@ -65,6 +70,8 @@ class Probe:
             "name": name, "method": method, "path": path, "params": params, "note": note,
             "status": resp.status_code if resp is not None else None,
             "rate_limit": {h: resp.headers.get(h) for h in RATE_HEADERS} if resp is not None else {},
+            "headers": {k: v for k, v in resp.headers.items() if k.lower() not in DROP_HEADERS}
+                       if resp is not None else {},
             "body": body,
         }
         self.calls.append(call)
@@ -80,6 +87,9 @@ class Probe:
             body = _json(resp)
             if resp.ok and isinstance(body, dict):
                 self.token = body.get("token")
+                rotated = body.get("refresh_token")
+                if rotated and rotated != self.refresh_token:
+                    self.new_refresh_token = rotated
         except requests.RequestException as exc:
             body = {"exception": repr(exc)}
         return self._record("token", "POST", "/api/token", {}, resp, body)
@@ -236,16 +246,22 @@ def answers(calls: list[dict], refresh_token: str) -> list[str]:
     returned = body.get("refresh_token")
     if returned is None:
         out.append("**Refresh token rotation:** token response had no `refresh_token` field -- check the raw file.")
-    elif returned == refresh_token:
+    elif returned in (refresh_token, "<redacted>") and not _rotated(calls, refresh_token):
         out.append("**Refresh token rotation:** no -- the response echoes the same refresh token.")
     else:
         out.append("**Refresh token rotation:** YES -- a different refresh token came back. It was saved to "
                    "`NEW_REFRESH_TOKEN` in this folder; put it in `.env` now.")
     out.append(f"**Access token lifetime:** `expires_in` = {body.get('expires_in')} seconds.")
 
-    limits = next((c["rate_limit"] for c in calls if c["rate_limit"].get("X-RateLimit-Limit")), None)
+    limits = next((c["rate_limit"] for c in calls
+                   if str(c["rate_limit"].get("X-RateLimit-Limit") or "").isdigit()), None)  # /api/token sends "false"
     out.append(f"**Rate limit on this plan:** {limits}" if limits else
                "**Rate limit on this plan:** no `X-RateLimit-*` headers seen -- ask Chartmetric.")
+    usage = {k: v for c in calls for k, v in (c.get("headers") or {}).items()
+             if any(h in k.lower() for h in USAGE_HINTS)}
+    out.append(f"**Credit/usage headers:** {usage}" if usage else
+               "**Credit/usage headers:** none seen -- check credit use in the Chartmetric dashboard "
+               "before and after this probe.")
     n429 = sum(1 for c in calls if c["status"] == 429)
     if n429:
         out.append(f"  - {n429} call(s) still got 429 after waiting.")
@@ -309,6 +325,12 @@ def answers(calls: list[dict], refresh_token: str) -> list[str]:
     return out
 
 
+def _rotated(calls: list[dict], refresh_token: str) -> bool:
+    tok = next((c for c in calls if c["name"] == "token"), {})
+    body = tok.get("body") if isinstance(tok.get("body"), dict) else {}
+    return bool(body.get("refresh_token")) and body.get("refresh_token") != refresh_token
+
+
 def write_report(probe: Probe, refresh_token: str) -> Path:
     lines = [f"# Chartmetric probe -- {datetime.now().strftime('%Y-%m-%d %H:%M')}", "",
              "## Answers for PLAN.md", "", *[f"- {a}" for a in answers(probe.calls, refresh_token)], "",
@@ -357,9 +379,8 @@ def main(argv=None) -> int:
     print(f"Probing Chartmetric -> {out_dir}")
     run(probe, n_artists=args.n_artists, artist_ids=args.artist_ids)
 
-    tok = probe.calls[0].get("body") if probe.calls else None
-    new = tok.get("refresh_token") if isinstance(tok, dict) else None
-    if new and new != refresh_token:
+    new = probe.new_refresh_token
+    if new:
         secret = out_dir / "NEW_REFRESH_TOKEN"
         secret.write_text(new + "\n")
         secret.chmod(0o600)
