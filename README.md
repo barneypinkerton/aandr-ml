@@ -1,75 +1,78 @@
 # aandr-ml
 
-A content-based A&R discovery pipeline: it scores emerging artists from Chartmetric's Rising
-Index against my own listening taste, using audio embeddings rather than just chart metrics.
+A taste-based A&R scouting tool: each day it takes the fastest-growing emerging artists in a set of
+genres and ranks them by how closely their music matches a label's taste, using audio embeddings
+rather than chart metrics alone.
 
-**Full write-up with results and visualizations: [walkthrough.ipynb](walkthrough.ipynb)**
+The proof of concept runs on my own taste, as if I were head of an indie rock label. The code is
+built so other labels could plug in their own taste profiles and settings.
 
-## The idea
+**Status:** in development. Taste profiles, matching and scoring work end to end (tested on Apple
+Music editorial playlists as a stand-in candidate pool); the daily Chartmetric pull is being built.
 
-Chartmetric's Rising Index scores ~450K emerging artists across seven growth/curation signals
-to flag long-term potential. That's useful for finding artists who are *rising*, but it says
-nothing about whether their music actually sounds like something I'd like. This project adds
-that second axis: for each candidate artist, pull a handful of their tracks, embed them with a
-genre-aware audio model, and compare against a taste profile built from my own listening
-history.
+## How it works
 
 ```
-Apple Music playlist export ──┐
-                               ├─→ Apple Music previews ─→ EffNet embeddings ─→ cosine similarity
-Chartmetric Rising Index CSV ─┘                                                       │
-                                                                                       ▼
-                                                                        ranked, taste-matched artists
+Chartmetric growth lists ─→ genre filter, size, career stage ─→ daily candidate pool
+                                                                       │
+                         Apple Music API: each artist's top songs ◄───┘
+                                         │
+                     30-second previews ─→ EffNet audio embeddings
+                                         │
+  three taste profiles (my playlists) ──→ similarity per profile ─→ top artists per profile
 ```
 
-- **Taste profile**: my own liked playlist, matched to 30-second preview clips via the Apple Music
-  API (catalog search; a developer token from an Apple Developer Program key), embedded with [Essentia's EffNet](https://essentia.upf.edu/models.html)
-  (a Discogs-genre-trained audio model), mean-pooled into a single centroid vector.
-- **Candidates**: Chartmetric Rising Index exports (manually downloaded through their UI --
-  see *Data* below), matched the same way, up to 5 tracks per artist mean-pooled into one
-  vector each.
-- **Scoring**: cosine similarity between each candidate and the taste centroid. Results and
-  Chartmetric's own metrics are stored side by side in SQLite, one snapshot per month, so the
-  same artist can be tracked over time.
+- **Taste:** three Apple Music playlists of 20–30 songs each, one per corner of the label's taste:
+  **grit** (heavy, stoner and hard guitar rock), **alt** (guitar indie and alternative) and **eso**
+  (quiet and experimental). Each song's 30-second preview is embedded with
+  [Essentia's Discogs-EffNet](https://essentia.upf.edu/models.html) model. The profiles are frozen
+  for the length of a study, with a version recorded on every result.
+- **Candidates:** artists with the biggest 7-day % growth in Spotify listeners and followers and in
+  social followers, from [Chartmetric](https://chartmetric.com)'s API, filtered to the label's
+  genres, a minimum size, and emerging career stages.
+- **Audio:** each candidate is resolved to an exact Apple Music artist ID (from Chartmetric where
+  it has one), and their top songs are embedded the same way.
+- **Scoring:** a common reference average is subtracted from every embedding (otherwise scores
+  mostly measure "sounds like guitar music"). Each candidate track is compared with each profile's
+  whole playlist; the scores are averaged across the candidate's tracks, and the artist is assigned
+  to the profile it matches best. The profile songs it sounds closest to are kept as an
+  explanation ("sounds like: ...").
+- **Evaluation:** a daily blind listening test mixes flagged artists with random in-genre ones;
+  ratings are compared against later growth.
 
-## Why this was harder than it sounds
+## Why matching is harder than it sounds
 
-Catalog search is fuzzy full-text search, not exact lookup -- an early (iTunes Search API)
-version of this matcher silently paired short/generic titles with the wrong song entirely
+Catalog search is fuzzy full-text search, not exact lookup. An early version of this matcher
+(on the free iTunes Search API) silently paired short or generic titles with the wrong song
 (e.g. "Kings of Leon - Genius" matched a Roger Miller cover; a Dean Blunt track called "50 CENT"
-matched a different Dean Blunt track called "100"). A wrong 30-second clip embeds as a wrong
-point in similarity space with no error thrown -- the pipeline runs fine and just quietly
-produces bad results.
+matched a different Dean Blunt track called "100"). A wrong 30-second clip embeds as a wrong point
+in similarity space with no error thrown.
 
-The notebook covers this in more detail, but the short version: matching now validates artist,
-normalized title, *and* track duration (from the export's own duration column, checked against
-`durationInMillis` in the API response; widened to +/-8 s only when the album name matches too)
-before accepting a match. The early version was on the free iTunes Search API, which also simply
-missed ~15% of tracks; the Apple Music API finds them.
+So matching validates artist, normalized title *and* track duration before accepting a song
+(widening the duration window only when the album name matches too), and penalizes live, remix
+and sped-up versions the playlist didn't ask for.
 
-Candidate artists are a harder version of the same problem, since there's no known track to check
-against -- just a name, and emerging artists often share one. So each Chartmetric artist is resolved
-to a single Apple Music artist ID (taken straight from Chartmetric when it has one; otherwise exact
-normalized name, searched in the artist's home storefront first),
-with namesakes told apart by Chartmetric's genres and left unscored when they can't be, rather than
-pooling several artists' songs into one vector. Then, since a wrong track still embeds without error,
-each artist's tracks are checked against each other: a track that doesn't sound like the rest of that
-artist's tracks is dropped as a likely mis-match, and artists whose tracks don't cohere are flagged
-(`match_status`, `track_coherence`, `dropped_tracks` columns in the DB).
+Candidate artists are a harder version of the same problem, since emerging artists often share a
+name. Exact Apple Music IDs are used wherever possible; the name-search fallback tells namesakes
+apart by genre and spelling and leaves them unscored rather than guessing. Since a wrong track
+still embeds without error, each artist's tracks are also checked against each other, and a track
+that doesn't sound like the rest is dropped as a likely mismatch.
+
+## Code
+
+- `src/apple_music.py`: Apple Music API client (developer token, catalog search, artist top
+  songs, playlists) and the song and artist matching.
+- `src/embed.py`: preview download, EffNet embeddings, outlier-track pruning.
+- `src/taste.py`: taste profiles and scoring.
+- `src/freeze_profiles.py`: build and freeze a profile version from playlist exports.
+- `src/dry_run.py`: end-to-end run with Apple Music editorial playlists as the candidate pool.
+- `scripts/`: API checks, including a one-off Chartmetric probe.
 
 ## Data
 
-This repo ships code and methodology, not data. Two reasons:
-
-1. **Chartmetric's ToS** prohibits redistributing exported data -- the August 2026 CSVs used here
-   were exported manually through their UI via my university's (NYU) Chartmetric access, and are
-   not committed. The API-based pipeline uses my own personal API subscription.
-2. My personal listening history/taste profile also isn't included, though it's less of a
-   licensing issue and more that it's just mine.
-
-To reproduce: export a Chartmetric Rising Index view as CSV, export an Apple Music playlist
-(File -> Library -> Export Playlist -> Text), and point the scripts in `src/` at them. See the
-notebook for the exact commands.
+This repo ships code and methodology, not data. Chartmetric's terms don't allow redistributing
+their data, so nothing pulled from the API is committed, and my playlists and listening history
+stay local.
 
 ## Setup
 
@@ -78,12 +81,15 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Requires the [Discogs-EffNet model](https://essentia.upf.edu/models.html) file downloaded
-locally. Copy `.env.example` to `.env` and set `EFFNET_MODEL_PATH` to it (or export the variable
-in your shell), plus `APPLE_TEAM_ID`, `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY_PATH` (a MusicKit key
-from the Apple Developer Program) for catalog search.
+Download the [Discogs-EffNet model](https://essentia.upf.edu/models.html) file, copy `.env.example`
+to `.env` and fill in:
 
-Matching and outlier-pruning tests run offline (the Apple Music API is stubbed):
+- `EFFNET_MODEL_PATH`: the model file;
+- `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY_PATH`: a MusicKit key from the Apple
+  Developer Program;
+- `CHARTMETRIC_REFRESH_TOKEN`: a Chartmetric API refresh token.
+
+Tests run offline (the APIs are stubbed):
 
 ```
 python -m pytest tests

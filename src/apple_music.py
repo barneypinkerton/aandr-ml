@@ -459,9 +459,9 @@ if __name__ == "__main__":
     import sys
 
     sys.path.insert(0, str(Path(__file__).parent))
-    from apple_music_export import DEFAULT_EXPORT, parse_export
+    from apple_music_export import parse_export
 
-    tracks = parse_export(sys.argv[1] if len(sys.argv) > 1 else DEFAULT_EXPORT)
+    tracks = parse_export(sys.argv[1])  # path to an Apple Music playlist text export
     matched = match_tracks(tracks)
     found = sum(1 for m in matched if m["preview_url"])
     print(json.dumps(matched, indent=2, ensure_ascii=False))

@@ -1,16 +1,12 @@
-"""Offline tests for Apple Music API failure handling, the DB, and scoring writes. No network, no model."""
-import sqlite3
+"""Offline tests for Apple Music API failure handling and the model path. No network, no model."""
 import sys
 from pathlib import Path
 
-import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
-import db
 import embed
 import apple_music as ip
-import score_candidates as sc
 
 
 # --- Apple Music request failures --------------------------------------------------------------
@@ -87,68 +83,6 @@ def test_taste_matching_survives_an_outage(monkeypatch, no_sleep):
     monkeypatch.setattr(ip, "find_song", fake_find)
     matched = ip.match_tracks([{"name": "A", "artist": "Flaky"}, {"name": "B", "artist": "Fine"}], delay=0)
     assert [m["preview_url"] for m in matched] == [None, "url"]
-
-
-# --- DB --------------------------------------------------------------------------------------
-
-def test_old_database_gains_new_columns(tmp_path):
-    path = tmp_path / "old.db"
-    conn = sqlite3.connect(path)
-    conn.execute("CREATE TABLE artist_snapshots (id INTEGER PRIMARY KEY, artist TEXT, snapshot_month TEXT, "
-                 "taste_similarity REAL, UNIQUE(artist, snapshot_month))")
-    conn.execute("INSERT INTO artist_snapshots (artist, snapshot_month, taste_similarity) VALUES ('A', '2026-08', 0.5)")
-    conn.commit()
-    conn.close()
-
-    conn = db.get_connection(path)
-    cols = {r[1] for r in conn.execute("PRAGMA table_info(artist_snapshots)")}
-    assert set(db._ADDED_COLUMNS) <= cols
-    assert conn.execute("SELECT taste_similarity FROM artist_snapshots").fetchone() == (0.5,)
-
-
-def test_upsert_updates_instead_of_duplicating(tmp_path):
-    conn = db.get_connection(tmp_path / "a.db")
-    db.upsert_snapshot(conn, db.snapshot_row({"artist": "A", "taste_similarity": 0.1}, "2026-12"))
-    db.upsert_snapshot(conn, db.snapshot_row({"artist": "A", "taste_similarity": 0.9}, "2026-12"))
-    assert conn.execute("SELECT taste_similarity FROM artist_snapshots").fetchall() == [(0.9,)]
-
-
-# --- scoring writes every artist -------------------------------------------------------------
-
-def test_unscored_artists_are_saved_with_null_similarity(monkeypatch, tmp_path):
-    db_path = tmp_path / "artists.db"
-    monkeypatch.setattr(sc, "get_connection", lambda: db.get_connection(db_path))
-
-    def fake_embed(artists, cache_dir):
-        out = []
-        for a in artists:
-            emb = np.ones(4, dtype=np.float32) if a["tracks"] else None
-            out.append({**a, "embedding": emb, "embedded_tracks": [t["name"] for t in a["tracks"]],
-                        "dropped_tracks": [], "track_coherence": None})
-        return out
-
-    monkeypatch.setattr(sc, "embed_artists_multi", fake_embed)
-    profile = tmp_path / "profile.npz"
-    np.savez(profile, centroid=np.ones((1, 4), dtype=np.float32))
-
-    # An earlier run's row for this month must be replaced, not kept alongside.
-    conn = db.get_connection(db_path)
-    db.upsert_snapshot(conn, db.snapshot_row({"artist": "Stale"}, "2026-12"))
-    conn.commit()
-    conn.close()
-
-    matched = [
-        {"artist": "Scored", "tracks": [{"name": "t1"}], "match_status": "ok"},
-        {"artist": "Ghost", "tracks": [], "match_status": "not_found"},
-        {"artist": "Flaky", "tracks": [], "match_status": "error"},
-    ]
-    sc.embed_score_and_save(matched, "2026-12", profile)
-
-    rows = dict(sqlite3.connect(db_path).execute(
-        "SELECT artist, taste_similarity FROM artist_snapshots WHERE snapshot_month = '2026-12'").fetchall())
-    assert rows.keys() == {"Scored", "Ghost", "Flaky"}
-    assert rows["Scored"] == pytest.approx(1.0)
-    assert rows["Ghost"] is None and rows["Flaky"] is None
 
 
 # --- model path ------------------------------------------------------------------------------
