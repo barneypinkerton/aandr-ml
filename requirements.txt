@@ -8,3 +8,4 @@ matplotlib>=3.8
 pytest>=8.0
 PyJWT>=2.8
 cryptography>=42
+openpyxl>=3.1
