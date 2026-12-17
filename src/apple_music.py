@@ -336,6 +336,24 @@ def _pick_tracks(songs: list[dict], artist_name: str, n: int) -> list[dict]:
     return tracks
 
 
+def _consistent_alias(songs: list[dict], min_songs: int = 2, min_share: float = 0.6) -> str | None:
+    """When none of an Apple artist ID's top songs are credited to the Chartmetric name, the name
+    credited on most of them (counting each artist in a joint credit), if it covers at least
+    `min_songs` songs and `min_share` of the list. One song, or a scatter of names, is a guest spot
+    or a cover, not a rename."""
+    counts: dict[str, int] = {}
+    shown: dict[str, str] = {}
+    for s in songs:
+        for part in {p.strip() for p in _ARTIST_SPLIT_RE.split(s["attributes"].get("artistName", "")) if p.strip()}:
+            k = _artist_key(part)
+            counts[k] = counts.get(k, 0) + 1
+            shown.setdefault(k, part)
+    if not counts:
+        return None
+    best = max(counts, key=counts.get)
+    return shown[best] if counts[best] >= min_songs and counts[best] / len(songs) >= min_share else None
+
+
 def find_artist_tracks(
     artist: str,
     n: int = 5,
@@ -352,6 +370,8 @@ def find_artist_tracks(
     Returns {"status", "artist_id", "apple_artist", "storefront", "tracks"}.
 
     status: "ok" | "genre_mismatch" (single namesake, but no genre overlap -- kept, flagged)
+            | "alias" (known ID whose songs are all credited to one other name -- kept, flagged)
+            | "no_own_songs" (known ID whose top songs are other artists' -- no tracks)
             | "ambiguous" (several namesakes that can't be told apart -- no tracks)
             | "not_found" | "no_previews"
     Raises AppleMusicUnavailable if the API keeps failing; match_artists_multi turns that into "error".
@@ -361,9 +381,19 @@ def find_artist_tracks(
         for store in stores:
             songs = top_songs(artist_id, store)
             if songs:
-                tracks = _pick_tracks(songs, artist, n) or _pick_tracks(songs, songs[0]["attributes"]["artistName"], n)
-                return _result("ok" if tracks else "no_previews", artist_id=str(artist_id),
-                               apple_artist=artist, storefront=store, tracks=tracks)
+                tracks = _pick_tracks(songs, artist, n)
+                if tracks:
+                    return _result("ok", artist_id=str(artist_id), apple_artist=artist, storefront=store, tracks=tracks)
+                alias = _consistent_alias(songs)
+                if alias:
+                    # Same act under another name (Indoor Pets on Apple as "Get Inuit"): scored, but
+                    # flagged for a human check before it can be shown.
+                    tracks = _pick_tracks(songs, alias, n)
+                    return _result("alias" if tracks else "no_previews", artist_id=str(artist_id),
+                                   apple_artist=alias, storefront=store, tracks=tracks)
+                # Only other artists' songs (e.g. a cover that features them): never score those.
+                return _result("no_own_songs", artist_id=str(artist_id), apple_artist=artist, storefront=store,
+                               candidates=sorted({s["attributes"].get("artistName", "") for s in songs}))
             time.sleep(delay)
         # ID unknown to these storefronts: fall through to name search.
 

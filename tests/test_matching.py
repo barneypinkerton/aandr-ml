@@ -140,6 +140,26 @@ def test_known_apple_id_skips_search(fake):
     assert not any(c[0] == "search" for c in f.calls)
 
 
+def test_known_id_with_only_a_cover_is_not_scored(fake):
+    # Real case (2026-12-16): BAILEN's only Apple "top song" was a bossa nova cover featuring them,
+    # credited to other artists; the old fallback scored that cover as BAILEN.
+    fake({}, {7: [_song("Bossa Nova Meets, Roberto Menescal & Claudio Duarte", "With a Little Help (with BAILEN)")]})
+    m = ip.find_artist_tracks("BAILEN", country="US", artist_id=7, delay=0)
+    assert m["status"] == "no_own_songs" and m["tracks"] == []
+
+
+def test_known_id_under_a_consistent_other_name_is_flagged_alias(fake):
+    # Real case: Indoor Pets' Apple songs are all credited to their former name, Get Inuit.
+    fake({}, {8: [_song("Get Inuit", f"Song {i}") for i in range(4)]})
+    m = ip.find_artist_tracks("Indoor Pets", country="GB", artist_id=8, delay=0)
+    assert m["status"] == "alias" and m["apple_artist"] == "Get Inuit" and len(m["tracks"]) == 4
+
+
+def test_scattered_other_artists_are_not_an_alias(fake):
+    fake({}, {9: [_song("Someone", "A"), _song("Another", "B"), _song("Third & Fourth", "C")]})
+    assert ip.find_artist_tracks("rob", artist_id=9, delay=0)["status"] == "no_own_songs"
+
+
 def test_exact_spelling_breaks_genre_tie(fake):
     # Real case: "J.T.S" (Trance) vs "J.T.S." (Rock); Chartmetric lists both Trance and Australian Rock.
     fake({"AU": [_artist("J.T.S.", 1, "Rock"), _artist("J.T.S", 2, "Trance")]},
