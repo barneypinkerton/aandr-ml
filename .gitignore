@@ -18,3 +18,7 @@ grant/
 # Local exports and editor settings (never publish)
 playlists/
 .vscode/
+
+# Internal development notes (kept locally, not published)
+PLAN.md
+HANDOFF.md
