@@ -53,3 +53,6 @@ BLIND_RANDOM_SOUNDS = {"Rock"}
 # An artist not added to the "new music" playlist within this many days of its blind test counts as
 # not liked (decided 2026-12-27). For the analysis: younger items are still open.
 LIKE_WINDOW_DAYS = 7
+# Study blind-test artists (who was flagged, their scores and shortlist rank) stay out of the Tableau
+# extracts until this date (PLAN.md: hidden until February). Rehearsal results are already revealed.
+BLIND_REVEAL_DATE = "2027-02-01"

@@ -35,7 +35,7 @@ import db  # noqa: E402
 from db import dumps, loads  # noqa: E402
 from embed import prune_outliers  # noqa: E402
 
-STEPS = ["inbox", "pull", "screen", "resolve", "embed", "score", "shortlist", "blind", "email"]
+STEPS = ["inbox", "pull", "screen", "resolve", "embed", "score", "shortlist", "blind", "email", "export"]
 SCORABLE = {"ok", "genre_mismatch", "alias"}   # alias is scored but never shown (needs a human check)
 LOCK = config.DATA / "ops" / "daily.lock"
 
@@ -47,9 +47,10 @@ class NoCredits(Exception):
 class Pipeline:
     def __init__(self, conn, run_date: str, profiles, kind: str = "daily", client_factory=None,
                  apple=am, analyser=None, cfg=config, log=print, call_log=cm.CALL_LOG,
-                 email=None, smtp_factory=None, imap_factory=None, likes=None):
+                 email=None, smtp_factory=None, imap_factory=None, likes=None, export_dir=None):
         self.conn, self.date, self.kind, self.profiles = conn, run_date, kind, profiles
         self.email_settings, self._smtp, self._imap = email, smtp_factory, imap_factory
+        self.export_dir = export_dir
         self._likes = likes  # callable(conn) -> dict: reads the "new music" playlist (new_music.check_playlist)
         self.call_log, self._counted = call_log, 0
         self._client_factory, self._client = client_factory, None
@@ -494,6 +495,17 @@ class Pipeline:
         except Exception as exc:
             return {"error": repr(exc)[:300]}
 
+    def export(self) -> dict:
+        """Tableau extracts (src/tableau_export.py). Only when asked for (export_dir set): tests skip it."""
+        if self.export_dir is None:
+            return {"skipped": "no export directory"}
+        import tableau_export
+        try:
+            out = tableau_export.export(self.conn, self.export_dir)
+            return {k: sum(v.values()) if isinstance(v, dict) else v for k, v in out.items() if k != "dir"}
+        except Exception as exc:  # a Tableau problem never fails the run
+            return {"error": repr(exc)[:300]}
+
     def sheet_path(self) -> Path:
         return Path(self.cfg.BLIND_DIR) / f"{self.run_id}.csv"
 
@@ -615,6 +627,7 @@ def main(argv=None):
     s.add_argument("--date", default=dt.date.today().isoformat())
     s.add_argument("--kind", default="daily")
     sub.add_parser("likes", help='record likes from the "new music" playlist in Music now')
+    sub.add_parser("export", help="write the Tableau extracts to data/tableau/ now")
     g = sub.add_parser("ratings", help="load a filled-in sheet (.csv or the emailed .xlsx)")
     g.add_argument("csv")
     e = sub.add_parser("email", help="read rating replies now, or (re)send a day's blind test")
@@ -627,6 +640,12 @@ def main(argv=None):
 
     if a.cmd == "status":
         print(status(conn, f"{a.kind}-{a.date}"))
+        return 0
+    if a.cmd == "export":
+        import tableau_export
+        from dotenv import load_dotenv
+        load_dotenv(config.ROOT / ".env")
+        print(tableau_export.export(conn))
         return 0
     if a.cmd == "likes":
         import new_music
@@ -655,6 +674,11 @@ def main(argv=None):
         print(f"{db.now()} daily (study) runs start {config.STUDY_START}; recording likes only "
               f"(use --kind rehearsal for a full run)")
         print(new_music.check_playlist(conn))
+        import tableau_export
+        try:
+            print(f"tableau: {tableau_export.export(conn)['dir']}")
+        except Exception as exc:
+            print(f"WARNING: Tableau export failed: {exc!r}")
         return 0
     import new_music
     from taste import Profiles
@@ -671,7 +695,7 @@ def main(argv=None):
     _lock()
     try:
         p = Pipeline(conn, a.date, Profiles.load(config.PROFILE_VERSION), kind=a.kind, client_factory=factory,
-                     email=settings, likes=new_music.check_playlist)
+                     email=settings, likes=new_music.check_playlist, export_dir=config.DATA / "tableau")
         try:
             p.run(steps)
         except BaseException as exc:
