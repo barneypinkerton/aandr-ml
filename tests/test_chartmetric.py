@@ -222,3 +222,22 @@ def test_usage_summary(make, monkeypatch):
     u = cm.usage_summary(log, now=NOW)
     assert u["credits"] == {"last_run": 2, "today": 2, "month": 2, "all_time": 2}
     assert u["calls"] == {"ok": 1, "failed": 1}
+
+
+# --- genre screen (free, applied before buying Apple IDs) ------------------------------------
+
+def test_genre_ids_maps_names_and_skips_missing():
+    genres = [{"id": 501169, "name": "indie rock"}, {"id": 501543, "name": "Indie Folk"}]
+    assert cm.genre_ids(["indie rock", "indie folk", "stoner rock"], genres) == {"indie rock": 501169, "indie folk": 501543}
+
+
+def test_top_genre_ids_follows_relevance_order_not_list_order():
+    row = {"genre_smart_ordered": [{"3": 30}, {"1": 10}, {"2": 20}, {"4": 40}]}
+    assert cm.top_genre_ids(row) == [10, 20, 30]
+
+
+def test_genre_screen_keeps_a_pool_genre_in_the_top_three_only():
+    accepted = {501169}
+    assert cm.passes_genre_screen({"genre_smart_ordered": [{"1": 1}, {"2": 2}, {"3": 501169}]}, accepted)
+    assert not cm.passes_genre_screen({"genre_smart_ordered": [{"1": 1}, {"2": 2}, {"3": 3}, {"4": 501169}]}, accepted)
+    assert not cm.passes_genre_screen({}, accepted)

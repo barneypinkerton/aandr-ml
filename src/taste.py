@@ -4,6 +4,14 @@ A profile version lives in data/profiles/<version>/:
     {grit,alt,eso}.npz   filenames (\"Artist - Title\"), embeddings (n x 1280), centroid
     reference.npz        mean: the reference average subtracted from every embedding
     manifest.json        what was frozen, when, from which playlists
+    norm.json            optional (from 2026-12-v3): each profile's pool average and spread
+
+Normalisation (norm.json): eso's playlist is the most mixed, so its centroid sits nearest "music in
+general" and raw similarity to it beats grit and alt for most artists (75% went to eso under v2).
+With norm.json each profile's similarity is turned into (raw - pool average) / pool spread, so the
+artist goes to the profile it stands out on most, compared with the candidate pool. The averages are
+fixed when the version is built (src/normalise_profiles.py), never recalculated per run. Ranking
+within a profile is unchanged; scores and margins are then in pool standard deviations.
 
 Scoring a candidate (method "playlist", the default since 2026-12-09): centre each of its track
 embeddings on the reference average and take its cosine similarity to each profile's whole
@@ -41,8 +49,9 @@ def _unit(X: np.ndarray) -> np.ndarray:
 
 class Profiles:
     def __init__(self, tracks: dict[str, list[str]], embeddings: dict[str, np.ndarray],
-                 reference: np.ndarray, version: str = "adhoc"):
+                 reference: np.ndarray, version: str = "adhoc", norm: dict | None = None):
         self.version = version
+        self.norm = norm  # {profile: {"mean": float, "sd": float}} or None for raw similarity
         self.names = list(embeddings)
         self.tracks = tracks
         self.reference = np.asarray(reference, dtype=np.float64)
@@ -59,14 +68,16 @@ class Profiles:
         for p in PROFILE_NAMES:
             z = np.load(d / f"{p}.npz", allow_pickle=True)
             tracks[p], embs[p] = [str(x) for x in z["filenames"]], z["embeddings"]
-        return cls(tracks, embs, np.load(ref)["mean"], version=version)
+        norm = json.loads((d / "norm.json").read_text())["profiles"] if (d / "norm.json").exists() else None
+        return cls(tracks, embs, np.load(ref)["mean"], version=version, norm=norm)
 
     def score(self, track_embeddings: list[np.ndarray], method: str = SCORING_METHOD,
               k: int = K_CLOSEST) -> dict:
-        """{"scores": {profile: float}, "profile": best, "score": best score, "margin": over the
-        runner-up, "sounds_like": [profile tracks]} -- or None scores if there are no tracks."""
+        """{"scores": {profile: float}, "raw": {profile: similarity}, "profile": best, "score": best
+        score, "margin": over the runner-up, "sounds_like": [profile tracks]} -- or None scores if there
+        are no tracks. "scores" are normalised when the version has norm.json, else equal to "raw"."""
         if len(track_embeddings) == 0:
-            return {"scores": {}, "profile": None, "score": None, "margin": None, "sounds_like": []}
+            return {"scores": {}, "raw": {}, "profile": None, "score": None, "margin": None, "sounds_like": []}
         if method not in ("playlist", "closest"):
             raise ValueError(f"unknown scoring method {method!r}")
         V = _unit(np.asarray(track_embeddings) - self.reference)
@@ -84,11 +95,14 @@ class Profiles:
                 for j in np.argsort(row)[-kk:]:
                     agg[j] += float(row[j])
             closeness[p] = agg
+        raw = dict(scores)
+        if self.norm:
+            scores = {p: (raw[p] - self.norm[p]["mean"]) / self.norm[p]["sd"] for p in self.names}
         ranked = sorted(scores, key=scores.get, reverse=True)
         best = ranked[0]
         margin = scores[best] - scores[ranked[1]] if len(ranked) > 1 else None
         top_tracks = sorted(closeness[best], key=closeness[best].get, reverse=True)[:SOUNDS_LIKE_N]
-        return {"scores": scores, "profile": best, "score": scores[best], "margin": margin,
+        return {"scores": scores, "raw": raw, "profile": best, "score": scores[best], "margin": margin,
                 "sounds_like": [self.tracks[best][j] for j in top_tracks]}
 
 

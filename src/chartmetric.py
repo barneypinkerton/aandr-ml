@@ -50,6 +50,33 @@ GROWTH_METRICS = {
 # row's career_status.stage: the API's career_stage filter takes one stage per request (3x the cost).
 KEEP_CAREER_STAGES = {"undiscovered", "developing", "mid-level"}
 
+# The pool's genres (PLAN.md, "Daily candidate pool"): one growth list per genre, and the genre screen
+# below. Names as in Chartmetric's /api/genres; "stoner rock" has no Chartmetric genre.
+POOL_GENRES = ["indie rock", "indie", "rock", "alternative", "indie folk"]  # narrowed 2026-12-18 from 21
+GENRE_SCREEN_TOP_N = 3
+
+
+def genre_ids(names, genres) -> dict[str, int]:
+    """Map genre names to Chartmetric IDs using a /api/genres response ([{"id", "name"}, ...]).
+    Names Chartmetric doesn't have are left out."""
+    by_name = {(g.get("name") or "").casefold(): g["id"] for g in genres if g.get("id") is not None}
+    return {n: by_name[n.casefold()] for n in names if n.casefold() in by_name}
+
+
+def top_genre_ids(row: dict, n: int = GENRE_SCREEN_TOP_N) -> list[int]:
+    """The first `n` genre IDs of a list row's relevance-ordered `genre_smart_ordered`
+    ([{"1": id}, {"2": id}, ...])."""
+    ordered = sorted((int(k), v) for item in (row.get("genre_smart_ordered") or []) for k, v in item.items())
+    return [v for _, v in ordered[:n]]
+
+
+def passes_genre_screen(row: dict, accepted_ids, n: int = GENRE_SCREEN_TOP_N) -> bool:
+    """Free screen applied before buying Apple IDs (decided 2026-12-18): keep an artist only if one of
+    their top `n` genres by relevance is a pool genre. On the 2026-12-16 indie-rock pool it dropped 79
+    of 328 artists (trap, norteño, cumbia...) and lost 15 rock-sounding ones."""
+    accepted = set(accepted_ids)
+    return any(g in accepted for g in top_genre_ids(row, n))
+
 
 class BudgetExceeded(Exception):
     """A call was refused because it would exceed a credit budget (or the STOP file exists)."""

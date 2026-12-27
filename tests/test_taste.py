@@ -58,3 +58,37 @@ def test_no_tracks_means_no_score():
     rng = np.random.default_rng(3)
     prof, _, _ = _profiles(rng)
     assert prof.score([])["profile"] is None
+
+
+def test_norm_turns_similarity_into_pool_standard_deviations():
+    rng = np.random.default_rng(5)
+    prof, centers, _ = _profiles(rng)
+    v = list(_cluster(centers["alt"], 2, rng))
+    raw = prof.score(v)["raw"]
+    prof.norm = {p: {"mean": 0.1, "sd": 0.2} for p in prof.names}
+    s = prof.score(v)
+    assert s["raw"] == raw
+    assert all(np.isclose(s["scores"][p], (raw[p] - 0.1) / 0.2) for p in prof.names)
+
+
+def test_norm_stops_a_broad_profile_winning_by_default():
+    rng = np.random.default_rng(6)
+    prof, centers, _ = _profiles(rng)
+    v = list(_cluster(centers["alt"], 2, rng))
+    raw = prof.score(v)["raw"]
+    # a profile the whole pool sits close to: high average, so the same raw score means less
+    prof.norm = {p: {"mean": 0.0, "sd": 1.0} for p in prof.names}
+    prof.norm["eso"] = {"mean": raw["alt"] + 0.5, "sd": 1.0}
+    assert prof.score(v)["profile"] == "alt"
+
+
+def test_load_reads_norm_json(tmp_path):
+    rng = np.random.default_rng(7)
+    prof, _, embs = _profiles(rng)
+    for p in prof.names:
+        np.savez(tmp_path / f"{p}.npz", filenames=prof.tracks[p], embeddings=embs[p])
+    np.savez(tmp_path / "reference.npz", mean=prof.reference)
+    assert Profiles.load(tmp_path.name, root=tmp_path.parent).norm is None
+    import json
+    (tmp_path / "norm.json").write_text(json.dumps({"profiles": {p: {"mean": 0, "sd": 1} for p in prof.names}}))
+    assert Profiles.load(tmp_path.name, root=tmp_path.parent).norm["eso"]["sd"] == 1
