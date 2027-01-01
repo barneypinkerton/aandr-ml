@@ -12,6 +12,12 @@ GENRES_SNAPSHOT = DATA / "raw" / "chartmetric_probe" / "2026-12-15_194937" / "02
 # Study runs (kind "daily") are refused before this date; use --kind rehearsal to try a full run.
 STUDY_START = "2027-01-01"
 
+# Catch-up (catchup.py): launchd checks at 8am, at login and hourly; a check runs today's study run
+# only if it's due. Battery: wait for mains power until BATTERY_OK_FROM, then run anyway.
+DAILY_START = "08:00"
+BATTERY_OK_FROM = "12:00"
+MAX_ATTEMPTS = 3                 # runs started per day before the checks give up (failures only)
+
 # --- Candidate pool (PLAN.md, "Daily candidate pool") ---
 # chartmetric.POOL_GENRES and GROWTH_METRICS hold the genre list and the five ranking metrics.
 LIST_LIMIT = 100                 # rows per growth list (1 credit per list)

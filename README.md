@@ -76,6 +76,11 @@ python src/daily.py likes                  # read the "new music" playlist now
 python scripts/schedule_daily.py --install # install the 8am macOS launchd job
 ```
 
+The scheduled job runs at 8am, and also checks at login and every hour: if today's run hasn't
+happened yet (the Mac was shut down or asleep at 8am), the first check after that runs it. It waits
+for mains power until noon, then runs on battery. A failed run retries up to 3 times a day; a run
+stopped at a credit cap isn't retried. Checks with nothing to do exit at once and log nothing.
+
 Every Chartmetric call is logged and checked against per-run, per-day and per-month credit caps
 from `.env` before it's made; a run that hits a cap stops cleanly and resumes later. Creating a
 file called `STOP` in `data/ops/` blocks all calls.
@@ -91,6 +96,7 @@ file called `STOP` in `data/ops/` blocks all calls.
 - `src/chartmetric.py`: Chartmetric client with the call log and credit caps.
 - `src/daily.py`: the daily pipeline (pull, screen, resolve, embed, score, shortlist, blind test,
   email, export), with `src/db.py` as its SQLite store.
+- `src/catchup.py`: whether today's scheduled run is due.
 - `src/daily_email.py`: the blind-test email; `src/new_music.py`: likes from the playlist.
 - `src/tableau_export.py`: Tableau Hyper extracts for the dashboards (kept local).
 - `src/relink_tracks.py`: fills in missing Apple song links for stored songs.

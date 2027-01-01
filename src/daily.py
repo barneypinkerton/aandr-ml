@@ -606,6 +606,15 @@ def _str(v):
     return None if v in (None, "") else str(v)
 
 
+def _running() -> bool:
+    """True if the lock belongs to a live process."""
+    try:
+        os.kill(int(LOCK.read_text().strip()), 0)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
 def _lock():
     LOCK.parent.mkdir(parents=True, exist_ok=True)
     if LOCK.exists():
@@ -626,6 +635,9 @@ def main(argv=None):
     r.add_argument("--steps", default=",".join(STEPS))
     r.add_argument("--no-credits", action="store_true")
     r.add_argument("--max-credits", type=int)
+    r.add_argument("--if-due", action="store_true",
+                   help="the scheduled check: run today's daily run only if it's due (catchup.py); "
+                        "otherwise exit quietly")
     s = sub.add_parser("status")
     s.add_argument("--date", default=dt.date.today().isoformat())
     s.add_argument("--kind", default="daily")
@@ -657,6 +669,17 @@ def main(argv=None):
     if a.cmd == "ratings":
         print(f"loaded {import_ratings(conn, Path(a.csv))} ratings")
         return 0
+    if a.cmd == "run" and a.if_due:
+        import catchup
+        now = dt.datetime.now()
+        if a.kind != "daily" or _running():
+            return 0
+        due, why = catchup.is_due(conn, now, catchup.on_mains_power(), catchup.attempts(now.date()))
+        if not due:
+            return 0   # nothing to do: stay quiet, so hourly checks don't fill the log
+        a.date = now.date().isoformat()
+        n = catchup.record_attempt(now.date())
+        print(f"{db.now()} scheduled check: {why} (attempt {n} of {config.MAX_ATTEMPTS})")
     import daily_email
     from dotenv import load_dotenv
     load_dotenv(config.ROOT / ".env")
