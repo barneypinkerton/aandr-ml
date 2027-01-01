@@ -153,6 +153,7 @@ def test_budgets_from_env(monkeypatch):
     monkeypatch.setattr(cm, "load_dotenv", lambda *a, **k: None)
     monkeypatch.setenv("CHARTMETRIC_MAX_CREDITS_PER_RUN", "0")
     monkeypatch.delenv("CHARTMETRIC_MAX_CREDITS_PER_DAY", raising=False)
+    monkeypatch.delenv("CHARTMETRIC_MAX_CREDITS_PER_MONTH", raising=False)
     assert cm.load_budgets() == {**cm.DEFAULT_BUDGETS, "run": 0}
 
 

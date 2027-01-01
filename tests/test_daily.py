@@ -303,3 +303,15 @@ def test_random_blind_artists_are_rock_sounding_only(env):
         _set_sound(env.conn, c, "Electronic")
     p.blind()
     assert [r[0] for r in q(env.conn, "SELECT cm_id FROM blind_items WHERE grp='random'")] == [rock]
+
+
+def test_artists_with_no_song_links_are_never_put_in_a_test(env):
+    p = env.make()
+    p.run(["pull", "screen", "resolve", "embed", "score", "shortlist"])
+    listed = {r[0] for r in q(env.conn, "SELECT cm_id FROM shortlist")}
+    others = [r[0] for r in q(env.conn, "SELECT cm_id FROM scores WHERE profile IS NOT NULL") if r[0] not in listed]
+    linkless = others[0]
+    env.conn.execute("UPDATE tracks SET apple_song_id=NULL, preview_url=NULL WHERE cm_id=?", (linkless,))
+    assert not p.showable(linkless) and not p.showable(linkless, require_check=False)
+    p.blind()
+    assert linkless not in {r[0] for r in q(env.conn, "SELECT cm_id FROM blind_items")}

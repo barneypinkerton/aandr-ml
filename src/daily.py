@@ -373,6 +373,9 @@ class Pipeline:
                               (cid, self.version)).fetchone()
         if m is None or s is None or s["profile"] is None or m["status"] not in self.cfg.SHOWABLE_STATUS:
             return False
+        if not self.conn.execute("SELECT 1 FROM tracks WHERE cm_id=? AND active=1 AND status='ok' AND kept=1 "
+                                 "AND apple_song_id IS NOT NULL", (cid,)).fetchone():
+            return False   # nothing to listen to: never put it in a test
         if not require_check:
             return m["status"] == "ok" or m["id_check"] in self.cfg.CONFIRMED_ID
         return m["id_check"] in self.cfg.CONFIRMED_ID or (

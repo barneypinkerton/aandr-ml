@@ -7,8 +7,8 @@ rather than chart metrics alone.
 The proof of concept runs on my own taste, as if I were head of an indie rock label. The code is
 built so other labels could plug in their own taste profiles and settings.
 
-**Status:** in development. Taste profiles, matching and scoring work end to end (tested on Apple
-Music editorial playlists as a stand-in candidate pool); the daily Chartmetric pull is being built.
+**Status:** running. A four-week study began on 1 January 2027: the pipeline runs every morning
+and sends a blind listening test, and the results are revealed and reviewed in February.
 
 ## How it works
 
@@ -34,11 +34,19 @@ Chartmetric growth lists ─→ genre filter, size, career stage ─→ daily ca
   it has one), and their top songs are embedded the same way.
 - **Scoring:** a common reference average is subtracted from every embedding (otherwise scores
   mostly measure "sounds like guitar music"). Each candidate track is compared with each profile's
-  whole playlist; the scores are averaged across the candidate's tracks, and the artist is assigned
+  whole playlist; the scores are averaged across the candidate's tracks. Each profile's scores are
+  then standardised against the candidate pool (fixed per profile version), so a profile that
+  sits closer to the pool's average sound doesn't win every artist, and the artist is assigned
   to the profile it matches best. The profile songs it sounds closest to are kept as an
   explanation ("sounds like: ...").
-- **Evaluation:** a daily blind listening test mixes flagged artists with random in-genre ones;
-  ratings are compared against later growth.
+- **Shortlist:** the top few artists per profile, with each one's Chartmetric and Apple Music IDs
+  cross-checked so a namesake is never shown. Optional per-profile rules push a sound down the
+  order (e.g. folk in the quiet profile) without excluding it.
+- **Evaluation:** a daily blind email mixes one flagged artist per profile with random artists of
+  the same broad sound, in random order, with no scores or groups shown. Liking an artist means
+  adding one of their songs to an Apple Music playlist called "new music"; the next run reads it.
+  The main measure is the like rate for flagged artists against random ones. Results stay hidden,
+  including from the dashboard data, until the reveal date.
 
 ## Why matching is harder than it sounds
 
@@ -58,21 +66,42 @@ apart by genre and spelling and leaves them unscored rather than guessing. Since
 still embeds without error, each artist's tracks are also checked against each other, and a track
 that doesn't sound like the rest is dropped as a likely mismatch.
 
+## Running it
+
+```
+python src/daily.py run                    # today's run (resumes if interrupted; never pays twice)
+python src/daily.py run --kind rehearsal   # a practice run, kept apart from the study
+python src/daily.py status                 # progress of today's run
+python src/daily.py likes                  # read the "new music" playlist now
+python scripts/schedule_daily.py --install # install the 8am macOS launchd job
+```
+
+Every Chartmetric call is logged and checked against per-run, per-day and per-month credit caps
+from `.env` before it's made; a run that hits a cap stops cleanly and resumes later. Creating a
+file called `STOP` in `data/ops/` blocks all calls.
+
 ## Code
 
 - `src/apple_music.py`: Apple Music API client (developer token, catalog search, artist top
   songs, playlists) and the song and artist matching.
 - `src/embed.py`: preview download, EffNet embeddings, outlier-track pruning.
 - `src/taste.py`: taste profiles and scoring.
-- `src/freeze_profiles.py`: build and freeze a profile version from playlist exports.
+- `src/freeze_profiles.py`: build and freeze a profile version from playlist exports;
+  `src/normalise_profiles.py` fixes its pool averages and re-scores stored artists.
+- `src/chartmetric.py`: Chartmetric client with the call log and credit caps.
+- `src/daily.py`: the daily pipeline (pull, screen, resolve, embed, score, shortlist, blind test,
+  email, export), with `src/db.py` as its SQLite store.
+- `src/daily_email.py`: the blind-test email; `src/new_music.py`: likes from the playlist.
+- `src/tableau_export.py`: Tableau Hyper extracts for the dashboards (kept local).
+- `src/relink_tracks.py`: fills in missing Apple song links for stored songs.
 - `src/dry_run.py`: end-to-end run with Apple Music editorial playlists as the candidate pool.
-- `scripts/`: API checks, including a one-off Chartmetric probe.
+- `scripts/`: API checks, the launchd installer and a review export.
 
 ## Data
 
 This repo ships code and methodology, not data. Chartmetric's terms don't allow redistributing
-their data, so nothing pulled from the API is committed, and my playlists and listening history
-stay local.
+their data, so nothing pulled from the API is committed: the database, blind tests and Tableau
+extracts all stay local, as do my playlists and listening history.
 
 ## Setup
 
@@ -87,7 +116,9 @@ to `.env` and fill in:
 - `EFFNET_MODEL_PATH`: the model file;
 - `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY_PATH`: a MusicKit key from the Apple
   Developer Program;
-- `CHARTMETRIC_REFRESH_TOKEN`: a Chartmetric API refresh token.
+- `CHARTMETRIC_REFRESH_TOKEN`: a Chartmetric API refresh token, and the `CHARTMETRIC_MAX_CREDITS_*`
+  caps;
+- `GMAIL_ADDRESS` and a Gmail app password, for the blind-test email (optional).
 
 Tests run offline (the APIs are stubbed):
 
