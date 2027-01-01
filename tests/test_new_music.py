@@ -1,4 +1,4 @@
-"""Likes from the "new music" playlist (src/new_music.py), with a fake Music app."""
+"""Likes from the "new" playlist (src/new_music.py), with a fake Music app."""
 import sys
 from pathlib import Path
 
@@ -46,7 +46,7 @@ def test_song_added_after_the_email_is_a_like_and_names_match_loosely(conn):
 
 
 def test_song_in_the_playlist_before_the_test_was_emailed_does_not_count(conn):
-    conn.execute("INSERT INTO playlist_tracks VALUES ('new music','Old','Velvet Moth','2026-12-20T09:00:00','2026-12-21T08:00:00')")
+    conn.execute("INSERT INTO playlist_tracks VALUES ('new','Old','Velvet Moth','2026-12-20T09:00:00','2026-12-21T08:00:00')")
     out = new_music.check_playlist(conn, fake_music([("Old", "Velvet Moth", "2026-12-20T09:00:00")]))
     assert out["new_likes"] == 0 and out["added_before_test"] == 1 and follows(conn) == {}
 
@@ -77,3 +77,9 @@ def test_playlist_activity_stops_the_missed_days_notice(conn):
     assert de.unanswered_streak(conn, "rehearsal") == 2
     new_music.check_playlist(conn, fake_music([("Any", "Not In Any Test", "2026-12-24T18:00:00")]))
     assert de.unanswered_streak(conn, "rehearsal") == 0
+
+
+def test_songs_seen_under_the_old_playlist_name_are_kept_after_the_rename(conn):
+    conn.execute("INSERT INTO playlist_tracks VALUES ('new music','Old','Velvet Moth','2026-12-20T09:00:00','2026-12-21T08:00:00')")
+    db._migrate(conn)
+    assert [tuple(r) for r in conn.execute("SELECT playlist, first_seen FROM playlist_tracks")] == [("new", "2026-12-21T08:00:00")]

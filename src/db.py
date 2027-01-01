@@ -85,8 +85,8 @@ CREATE TABLE IF NOT EXISTS blind_items (
     UNIQUE (kind, cm_id));
 CREATE TABLE IF NOT EXISTS ratings (
     item_id TEXT PRIMARY KEY, rating INTEGER, follow INTEGER, notes TEXT, rated_at TEXT,
-    source TEXT);                       -- 'playlist' (new music), 'reply' (email) or 'sheet'
-CREATE TABLE IF NOT EXISTS playlist_tracks (   -- every song seen in the "new music" playlist
+    source TEXT);                       -- 'playlist' (the "new" playlist), 'reply' (email) or 'sheet'
+CREATE TABLE IF NOT EXISTS playlist_tracks (   -- every song seen in the "new" playlist
     playlist TEXT, name TEXT, artist TEXT, added_at TEXT, first_seen TEXT,
     PRIMARY KEY (playlist, name, artist, added_at));
 CREATE TABLE IF NOT EXISTS api_calls (
@@ -121,6 +121,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE scores ADD COLUMN {col} REAL")
     if "source" not in {r[1] for r in conn.execute("PRAGMA table_info(ratings)")}:
         conn.execute("ALTER TABLE ratings ADD COLUMN source TEXT")
+    # the likes playlist was renamed "new music" -> "new" (2027-01-01): keep the songs already seen, so
+    # they aren't taken as newly added
+    conn.execute("UPDATE OR IGNORE playlist_tracks SET playlist='new' WHERE playlist='new music'")
     conn.commit()
 
 

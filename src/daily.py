@@ -13,7 +13,7 @@ are ambiguous or not found (the ID rule, 2026-12-18), and one ID check per artis
     python src/daily.py run --no-credits          # free steps only (no pull, no IDs, no blind test)
     python src/daily.py run --max-credits 150     # lower this run's credit cap
     python src/daily.py status                    # what today's run has done so far
-    python src/daily.py likes                     # record likes from the "new music" playlist now
+    python src/daily.py likes                     # record likes from the "new" playlist now
     python src/daily.py ratings data/blind/<file>.csv   # load filled-in blind-test ratings
 """
 import argparse
@@ -51,7 +51,7 @@ class Pipeline:
         self.conn, self.date, self.kind, self.profiles = conn, run_date, kind, profiles
         self.email_settings, self._smtp, self._imap = email, smtp_factory, imap_factory
         self.export_dir = export_dir
-        self._likes = likes  # callable(conn) -> dict: reads the "new music" playlist (new_music.check_playlist)
+        self._likes = likes  # callable(conn) -> dict: reads the "new" playlist (new_music.check_playlist)
         self.call_log, self._counted = call_log, 0
         self._client_factory, self._client = client_factory, None
         self.apple, self._analyser, self.cfg, self.log = apple, analyser, cfg, log
@@ -470,7 +470,7 @@ class Pipeline:
 
     # --- email: read rating replies first, send the day's test last (free; skipped if not set up) ---
     def inbox(self) -> dict:
-        """Likes from the "new music" playlist, then any rating replies by email (still read, optional).
+        """Likes from the "new" playlist, then any rating replies by email (still read, optional).
         A problem with either never stops the run."""
         out = {}
         if self._likes is not None:
@@ -641,7 +641,7 @@ def main(argv=None):
     s = sub.add_parser("status")
     s.add_argument("--date", default=dt.date.today().isoformat())
     s.add_argument("--kind", default="daily")
-    sub.add_parser("likes", help='record likes from the "new music" playlist in Music now')
+    sub.add_parser("likes", help='record likes from the "new" playlist in Music now')
     sub.add_parser("export", help="write the Tableau extracts to data/tableau/ now")
     g = sub.add_parser("ratings", help="load a filled-in sheet (.csv or the emailed .xlsx)")
     g.add_argument("csv")

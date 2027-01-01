@@ -44,7 +44,7 @@ Chartmetric growth lists ─→ genre filter, size, career stage ─→ daily ca
   order (e.g. folk in the quiet profile) without excluding it.
 - **Evaluation:** a daily blind email mixes one flagged artist per profile with random artists of
   the same broad sound, in random order, with no scores or groups shown. Liking an artist means
-  adding one of their songs to an Apple Music playlist called "new music"; the next run reads it.
+  adding one of their songs to an Apple Music playlist called "new"; the next run reads it.
   The main measure is the like rate for flagged artists against random ones. Results stay hidden,
   including from the dashboard data, until the reveal date.
 
@@ -72,7 +72,7 @@ that doesn't sound like the rest is dropped as a likely mismatch.
 python src/daily.py run                    # today's run (resumes if interrupted; never pays twice)
 python src/daily.py run --kind rehearsal   # a practice run, kept apart from the study
 python src/daily.py status                 # progress of today's run
-python src/daily.py likes                  # read the "new music" playlist now
+python src/daily.py likes                  # read the "new" playlist now
 python scripts/schedule_daily.py --install # install the 8am macOS launchd job
 ```
 

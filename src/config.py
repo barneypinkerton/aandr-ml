@@ -56,7 +56,7 @@ BLIND_RANDOM = 3                 # plus 1 flagged artist per profile
 # test asks "does taste scoring beat a random rock artist?", not "beat the whole pool". Artists with
 # no style labels are left out of the random draw.
 BLIND_RANDOM_SOUNDS = {"Rock"}
-# An artist not added to the "new music" playlist within this many days of its blind test counts as
+# An artist not added to the "new" playlist within this many days of its blind test counts as
 # not liked (decided 2026-12-27). For the analysis: younger items are still open.
 LIKE_WINDOW_DAYS = 7
 # Study blind-test artists (who was flagged, their scores and shortlist rank) stay out of the Tableau

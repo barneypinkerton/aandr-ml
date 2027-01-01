@@ -4,7 +4,7 @@ Each morning's run emails that day's blind test: the artists, shuffled, each wit
 songs that were embedded. Nothing else: no scores, no profile, no Chartmetric numbers, and no hint
 of which were flagged. A spreadsheet with Rating / Follow? / Notes columns is attached.
 
-Liking (from 2026-12-27): add a song by any artist you like to the "new music" playlist in Apple
+Liking (from 2026-12-27): add a song by any artist you like to the "new" playlist in Apple
 Music. The next run reads the playlist (src/new_music.py) and records the like. Replies still work:
 
 To rate, reply to the email with one line per artist, in any order, e.g.
@@ -150,7 +150,7 @@ def build_blind_email(items: list[dict], run_id: str, settings: EmailSettings, *
     prefix, day = _label(run_id)
     n = len(items)
     msg = _new(settings, f"{prefix}{SUBJECT}: {n} artists to rate — {day:%a %d %b} [{run_id}]", "blind")
-    how = ('Like one? Add any of their songs to your "new music" playlist in Apple Music. That\'s all: '
+    how = ('Like one? Add any of their songs to your "new" playlist in Apple Music. That\'s all: '
            "the next run picks it up. (Optional: reply with ratings, one line per artist, e.g.  1: 4 y great riffs)")
     plain = [f"{n} artists to rate today. Listen without looking them up first.", ""]
     rows = []
@@ -171,7 +171,7 @@ def build_blind_email(items: list[dict], run_id: str, settings: EmailSettings, *
         f"<p>{n} artists to rate today. Listen without looking them up first.</p>"
         f"<table style='border-collapse:collapse' cellpadding='6'><tr><th {th}>#</th><th {th}>Artist</th>"
         f"<th {th}>Songs</th></tr>" + "".join(rows) + "</table>"
-        "<p><b>Like one?</b> Add any of their songs to your <b>new music</b> playlist in Apple Music. "
+        "<p><b>Like one?</b> Add any of their songs to your <b>new</b> playlist in Apple Music. "
         "That's all: the next run picks it up.</p>"
         "<p style='color:#6b7280'>Optional: reply with ratings, one line per artist, e.g. "
         "<code>1: 4 y great riffs</code>, or fill in the attached spreadsheet.</p>" + extra + "</div>",
@@ -209,7 +209,7 @@ def _record_sent(conn, msg: EmailMessage, run_id: str, kind: str) -> None:
 
 def unanswered_streak(conn, kind: str = "daily") -> int:
     """How many of the most recent blind tests (of this kind) had no response: no ratings, and no song
-    added to the "new music" playlist since that test was emailed (a day with no likes is normal, so
+    added to the "new" playlist since that test was emailed (a day with no likes is normal, so
     any playlist activity counts as having listened)."""
     streak = 0
     for run_id, sent in conn.execute("SELECT run_id, MIN(sent_at) FROM sent_emails WHERE kind='blind' AND run_id LIKE ? "
@@ -234,7 +234,7 @@ def send_blind(conn, run_id: str, settings: EmailSettings, sheet_dir: Path, smtp
     notes = []
     streak = unanswered_streak(conn, kind)
     if streak >= 2:
-        notes.append(f"Nothing added to new music since the last {streak} tests: the plan switches to a weekly "
+        notes.append(f"Nothing added to the new playlist since the last {streak} tests: the plan switches to a weekly "
                      "batch of 10 after two missed days. Earlier tests still count if you add their artists now.")
     xlsx = write_blind_xlsx(items, Path(sheet_dir) / f"{run_id}.xlsx")
     msg = build_blind_email(items, run_id, settings, attachment=xlsx, notes=notes)

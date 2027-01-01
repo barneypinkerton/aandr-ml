@@ -1,4 +1,5 @@
-"""Likes from the user's Apple Music playlist "new music" (replaces rating by email reply, 2026-12-27).
+"""Likes from the user's Apple Music playlist "new" (replaces rating by email reply, 2026-12-27; the
+playlist was called "new music" until 2027-01-01).
 
 The user adds a song by any artist they like to the playlist. Each daily run (its first step) and
 `python src/daily.py likes` read the playlist from the Music app, store every track in
@@ -25,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import apple_music as am  # noqa: E402
 import db  # noqa: E402
 
-PLAYLIST = "new music"
+PLAYLIST = "new"
 
 _SCRIPT = '''
 on run argv
